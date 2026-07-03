@@ -1,0 +1,102 @@
+"""
+
+character_chat.py
+
+A simple wrapper for chatting with an Ollama bot that lets you switch
+which character it's roleplaying by typing a line like:
+
+    m=grumpy detective who hates paperwork
+
+After that, every message you send will be sent to the bot along with
+a reminder of which character it's currently playing, until you switch
+again with another "m=" line.
+
+Type 'quit' to exit.
+"""
+
+import requests
+import json
+
+# ---- Settings you might want to change ----
+OLLAMA_URL = "http://localhost:11434/api/chat"
+MODEL_NAME = "llama3.2:1b"  # change this if you use a different model
+
+# ---- Program state ----
+current_character = None
+conversation_history = []
+
+
+def build_system_message(character):
+    """Creates the instruction that tells the bot who to roleplay as."""
+    return {
+        "role": "system",
+        "content": (
+            f"You are roleplaying as the following character: {character}. "
+            "Stay in character, speak and react the way they would, "
+            "and keep responses immersive."
+        )
+    }
+
+
+def send_to_ollama(messages):
+    """Sends the conversation to Ollama and returns the bot's reply."""
+    response = requests.post(
+        OLLAMA_URL,
+        json={
+            "model": MODEL_NAME,
+            "messages": messages,
+            "stream": False
+        }
+    )
+    response.raise_for_status()
+    data = response.json()
+    return data["message"]["content"]
+
+
+def main():
+    global current_character
+
+    print("=== Character Chat ===")
+    print("Type 'm=<character description>' to set who the bot plays.")
+    print("Type 'quit' to exit.\n")
+
+    while True:
+        user_input = input("You: ").strip()
+
+        if user_input.lower() == "quit":
+            print("Goodbye!")
+            break
+
+        # Check for the character-switch command
+        if user_input.lower().startswith("m="):
+            current_character = user_input[2:].strip()
+            print(f"[Character set to: {current_character}]\n")
+            continue
+
+        if not current_character:
+            print("[No character set yet. Try 'm=your character description' first.]\n")
+            continue
+
+        # Build the message list: system instruction + past turns + new message
+        messages = [build_system_message(current_character)]
+        messages.extend(conversation_history)
+        messages.append({"role": "user", "content": user_input})
+
+        try:
+            reply = send_to_ollama(messages)
+        except requests.exceptions.ConnectionError:
+            print("[Couldn't reach Ollama — make sure it's running.]\n")
+            continue
+        except Exception as e:
+            print(f"[Something went wrong: {e}]\n")
+            continue
+
+        print(f"Bot: {reply}\n")
+
+        # Remember this exchange so the bot has context next turn
+        conversation_history.append({"role": "user", "content": user_input})
+        conversation_history.append({"role": "assistant", "content": reply})
+
+
+if __name__ == "__main__":
+    main()
